@@ -22,6 +22,8 @@ Built with **Python, XGBoost, LightGBM, FastAPI, and Streamlit**.
 
 The free API sleeps after 15 minutes with no traffic. If the dashboard cannot reach the API, open the API link first and wait about 30 seconds for it to wake up. Then refresh the dashboard.
 
+Render's free disk is temporary. Uploaded sales files, new models, and stock edits made in the dashboard are lost when the API restarts, redeploys, or wakes from sleep. On a fresh start the API loads the committed demo model and seeds stock from `data/inventory.seed.csv`, so alerts and forecasts work without an upload.
+
 ---
 
 ## Quick start
@@ -267,7 +269,7 @@ The current demo inventory shows all three statuses: **4 critical, 3 low, 8 heal
 
 ## API reference
 
-Base URL: `http://127.0.0.1:8000`. Interactive docs: `/docs`.
+Base URL (local): `http://127.0.0.1:8000`. Live API: `https://demandsense-forecasting.onrender.com`. Interactive docs: `/docs`.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -338,7 +340,7 @@ The interface uses a three-colour palette: Emerald `#10B981` (primary), Navy `#0
 |---|---|
 | **Stockout Alerts** | See priority counts, filter by status, review all SKUs with stock cover bars, on-hand stock, reorder point, order quantity, and lead time. Adjust a product's stock, lead time, or safety days and see alerts update immediately. |
 | **Forecast Explorer** | Pick any product and a 14- or 30-day horizon. Compare past sales with forecast demand and the 80% range, see demand and reorder metrics, and update inventory settings. |
-| **Upload & Retrain** | Download a CSV template, preview and upload a sales CSV, validate/retrain, and view a data-quality summary. New SKUs start with 0 stock, 7-day lead time, and 3 safety days until updated. |
+| **Upload & Retrain** | Download a CSV template, preview and upload a sales CSV, validate/retrain, and view a data-quality summary. Training runs in the background, so the dashboard shows job progress and the old model keeps serving results until the new model is ready. New SKUs start with 0 stock, 7-day lead time, and 3 safety days until updated. |
 | **Model Performance** | Compare MAE, RMSE, MAPE, and range coverage across all models, see 14-day and 30-day RMSE/MAE per model, and inspect the chronological backtest, data profile, and feature set. |
 
 Direct links: the three screenshots at the top of this README show Stockout Alerts, Forecast Explorer, and Model Performance from the running app.
@@ -363,7 +365,7 @@ Stock_forecast/
 ├── scripts/
 │   ├── generate_data.py         # Write data/raw/sales.csv and data/inventory.csv
 │   └── train.py                 # Compare models, save artifacts, print metrics
-├── tests/                       # pytest suite (31 tests)
+├── tests/                       # pytest suite (33 tests)
 ├── docs/screenshots/            # forecast.png, alerts.png and performance.png
 ├── data/                        # inventory.seed.csv is committed; raw/sales.csv and inventory.csv are generated (gitignored)
 ├── artifacts/                   # Demo model, metrics and clean sales are committed; other files are gitignored
