@@ -303,6 +303,7 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
         "http://localhost:8501",
         "http://127.0.0.1:8501",
         "http://localhost:3000",
+        "https://demandsense-forecasting.onrender.com",
         # Add your Streamlit Community Cloud URL here, e.g.:
         # "https://your-app-name.streamlit.app",
     ]
