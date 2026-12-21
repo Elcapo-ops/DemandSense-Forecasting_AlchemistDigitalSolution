@@ -779,7 +779,7 @@ def api_upload(content: bytes, filename: str) -> Any:
     return _request(
         "POST",
         "/api/v1/sales/upload",
-        timeout=240,
+        timeout=1200,
         files={"file": (filename, content, "text/csv")},
     )
 
@@ -1605,7 +1605,7 @@ def upload_page() -> None:
                     except Exception:
                         st.info("A preview is not available. The server will return a clear validation message when you validate the file.")
                     if st.button("Validate and retrain", type="primary", width="stretch", key="upload_train_btn"):
-                        with st.spinner("Validating data and retraining models. This usually takes 5–15 seconds."):
+                        with st.spinner("Validating data and retraining models. This takes 5–15 seconds locally, and can take several minutes on the free hosted API."):
                             try:
                                 result = api_upload(content, uploaded.name)
                             except ApiError as exc:
