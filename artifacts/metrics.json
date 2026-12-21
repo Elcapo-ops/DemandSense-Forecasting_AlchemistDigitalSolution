@@ -1,0 +1,167 @@
+{
+  "trained_at": "2026-12-21T10:49:02+00:00",
+  "best_model": "xgboost",
+  "best_model_label": "XGBoost with lag and calendar features",
+  "selection_metric": "rmse",
+  "selection_note": "The model with the lowest 30-day RMSE on the chronological rolling-origin holdout is selected, then refit on all cleaned data.",
+  "interval_level": 0.8,
+  "interval_coverage_80": 0.8011,
+  "raw_interval_coverage_80": 0.8011,
+  "interval_scales": {
+    "low": 0.9892,
+    "high": 1.0401
+  },
+  "interval_scales_by_model": {
+    "xgboost": {
+      "low": 0.9892,
+      "high": 1.0401
+    },
+    "lightgbm": {
+      "low": 1.2116,
+      "high": 1.2632
+    }
+  },
+  "interval_note": "Tree models (XGBoost and LightGBM) use 10th/90th quantile bounds calibrated on the holdout residuals so the 80% range has close to 80% empirical coverage. The baseline uses +/-1.2816 x RMSE.",
+  "models": {
+    "moving_average": {
+      "label": "7-day moving average (baseline)",
+      "description": "Forecasts every future day as the mean of the previous 7 days. Simple, transparent and needs no training.",
+      "mae": 4.752,
+      "rmse": 6.62,
+      "mape": 16.576,
+      "horizon_14": {
+        "mae": 4.309,
+        "rmse": 5.927,
+        "mape": 15.541
+      },
+      "horizon_30": {
+        "mae": 4.752,
+        "rmse": 6.62,
+        "mape": 16.576
+      },
+      "coverage_80": null,
+      "raw_coverage_80": null,
+      "average_interval_width": null
+    },
+    "xgboost": {
+      "label": "XGBoost with lag and calendar features",
+      "description": "Global gradient-boosted tree model. Uses sales lags, rolling averages, day of week, month, holiday flags and trend. Quantile models form the 80% range.",
+      "mae": 4.169,
+      "rmse": 5.71,
+      "mape": 15.413,
+      "horizon_14": {
+        "mae": 3.76,
+        "rmse": 5.024,
+        "mape": 14.063
+      },
+      "horizon_30": {
+        "mae": 4.169,
+        "rmse": 5.71,
+        "mape": 15.413
+      },
+      "coverage_80": 0.8011,
+      "raw_coverage_80": 0.8011,
+      "average_interval_width": 11.346
+    },
+    "lightgbm": {
+      "label": "LightGBM with lag and calendar features",
+      "description": "Global gradient-boosted tree model (LightGBM). Uses the same sales lags, rolling averages, day of week, month, holiday flags and trend. Quantile models form the 80% range.",
+      "mae": 4.221,
+      "rmse": 5.814,
+      "mape": 15.403,
+      "horizon_14": {
+        "mae": 3.746,
+        "rmse": 5.092,
+        "mape": 13.899
+      },
+      "horizon_30": {
+        "mae": 4.221,
+        "rmse": 5.814,
+        "mape": 15.403
+      },
+      "coverage_80": 0.8011,
+      "raw_coverage_80": 0.71,
+      "average_interval_width": 11.826
+    }
+  },
+  "features": [
+    "sku_code",
+    "day_of_week",
+    "month",
+    "day_of_year",
+    "is_weekend",
+    "is_holiday",
+    "is_promo",
+    "sin_doy",
+    "cos_doy",
+    "lag_1",
+    "lag_7",
+    "lag_14",
+    "lag_28",
+    "rolling_mean_7",
+    "rolling_mean_30",
+    "rolling_std_7",
+    "days_since_epoch"
+  ],
+  "split": {
+    "strategy": "chronological rolling origin (no shuffling)",
+    "holdout_days": 60,
+    "forecast_horizon_days": 30,
+    "evaluation_origins": [
+      "2026-10-14",
+      "2026-11-13"
+    ],
+    "train_windows": [
+      "2026-10-14",
+      "2026-11-13"
+    ],
+    "test_start": "2026-10-15",
+    "test_end": "2026-12-13",
+    "evaluation_rows": 900
+  },
+  "data": {
+    "sku_count": 15,
+    "start_date": "2025-01-01",
+    "end_date": "2026-12-13",
+    "raw_rows": 10551,
+    "clean_rows": 10680,
+    "days_per_sku": 712,
+    "missing_dates_filled": 129,
+    "outliers_capped": 34,
+    "duplicate_rows_merged": 0,
+    "zero_sales_days": 126
+  },
+  "data_quality": {
+    "raw_rows": 10551,
+    "clean_rows": 10680,
+    "sku_count": 15,
+    "duplicate_rows_merged": 0,
+    "missing_dates_filled": 129,
+    "outliers_capped": 34,
+    "zero_sales_days": 126,
+    "promotion_days": 537,
+    "start_date": "2025-01-01",
+    "end_date": "2026-12-13",
+    "days_per_sku": 712,
+    "skus": [
+      "BEV-001",
+      "BEV-002",
+      "BEV-003",
+      "BEV-004",
+      "HHD-001",
+      "HHD-002",
+      "HHD-003",
+      "PCP-001",
+      "PCP-002",
+      "PNT-001",
+      "PNT-002",
+      "SNK-001",
+      "SNK-002",
+      "SNK-003",
+      "WEL-001"
+    ]
+  },
+  "order_cycle_days": 14,
+  "rolling_mean_window_days": 30,
+  "training_rows_final": 10230
+}

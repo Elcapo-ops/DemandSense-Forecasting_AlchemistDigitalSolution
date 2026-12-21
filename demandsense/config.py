@@ -60,6 +60,10 @@ class Settings:
         return self.data_dir / "inventory.csv"
 
     @property
+    def inventory_seed_path(self) -> Path:
+        return self.data_dir / "inventory.seed.csv"
+
+    @property
     def bundle_path(self) -> Path:
         return self.artifacts_dir / "model_bundle.joblib"
 

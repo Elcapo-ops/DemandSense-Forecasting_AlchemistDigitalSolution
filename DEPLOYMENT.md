@@ -119,6 +119,8 @@ If an alert or forecast fails to load, wait 30 seconds and try again — Render 
 
 If you need the API to stay awake all the time, upgrade to a paid Render plan.
 
+Render's free instances have a temporary disk. Files created at runtime (an uploaded CSV, a newly trained model, or stock levels you edit in the dashboard) are lost when the service restarts, redeploys, or wakes from sleep. To keep the demo working after a restart, the repo includes a trained demo model in `artifacts/` (model bundle, metrics, cleaned sales) and demo stock levels in `data/inventory.seed.csv`. On a fresh start the API loads that model and seeds stock from that file, so alerts and forecasts work without an upload.
+
 ---
 
 ## Files changed for deployment

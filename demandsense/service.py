@@ -109,7 +109,13 @@ class ForecastService:
         assert self._bundle is not None
         skus = [item["sku"] for item in self._bundle["skus"]]
         try:
-            existing = load_inventory(self.settings.inventory_path)
+            if self.settings.inventory_path.is_file():
+                existing = load_inventory(self.settings.inventory_path)
+            elif self.settings.inventory_seed_path.is_file():
+                # Fresh deployments start with the shipped demo stock levels.
+                existing = load_inventory(self.settings.inventory_seed_path)
+            else:
+                existing = {}
         except InventoryDataError as exc:
             raise ServiceError(str(exc)) from exc
         synced: dict[str, dict[str, Any]] = {}

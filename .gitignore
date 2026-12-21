@@ -19,9 +19,17 @@ data/raw/*.csv
 data/*.csv
 data/uploads/
 !data/.gitkeep
-artifacts/
+artifacts/*
 *.joblib
 *.log
+
+# Demo files shipped so the hosted demo works right after deploy:
+# trained model + metrics so forecasts load without an initial upload,
+# and the inventory seed used when no inventory.csv exists yet.
+!data/inventory.seed.csv
+!artifacts/model_bundle.joblib
+!artifacts/metrics.json
+!artifacts/clean_sales.csv
 
 # OS and editor files
 .DS_Store

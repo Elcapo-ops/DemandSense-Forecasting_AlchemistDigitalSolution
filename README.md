@@ -50,7 +50,7 @@ Open:
 | <http://127.0.0.1:8000/redoc> | ReDoc API reference |
 | <http://127.0.0.1:8000/health> | API and model health |
 
-`generate_data.py` keeps existing files unless you pass `--force`. `train.py` reads `data/raw/sales.csv` and writes `artifacts/model_bundle.joblib` and `artifacts/metrics.json`. Both files are regenerated, so no large data or model files are committed.
+`generate_data.py` keeps existing files unless you pass `--force`. `train.py` reads `data/raw/sales.csv` and writes `artifacts/model_bundle.joblib` and `artifacts/metrics.json`. These files are regenerated locally and are gitignored, except for the small demo model, metrics, cleaned sales and inventory seed shipped so the hosted demo works right after a deploy.
 
 ---
 
@@ -356,8 +356,8 @@ Stock_forecast/
 │   └── train.py                 # Compare models, save artifacts, print metrics
 ├── tests/                       # pytest suite (31 tests)
 ├── docs/screenshots/            # forecast.png, alerts.png and performance.png
-├── data/                        # Generated locally (gitignored): raw/sales.csv, inventory.csv
-├── artifacts/                   # Generated locally (gitignored): model bundle, metrics, clean sales
+├── data/                        # inventory.seed.csv is committed; raw/sales.csv and inventory.csv are generated (gitignored)
+├── artifacts/                   # Demo model, metrics and clean sales are committed; other files are gitignored
 ├── .streamlit/config.toml       # Dashboard theme and upload limit
 ├── .env.example                 # Configuration template (no secrets)
 ├── .gitignore
@@ -371,7 +371,8 @@ Generated files:
 - `artifacts/metrics.json` — comparison metrics, split details, interval coverage, and data profile.
 - `artifacts/clean_sales.csv` — cleaned daily panel for inspection.
 - `data/raw/sales.csv` — raw input rows (synthetic or last uploaded CSV).
-- `data/inventory.csv` — per-SKU stock, lead time, safety days, and update timestamp.
+- `data/inventory.csv` — per-SKU stock, lead time, safety days, and update timestamp (created at runtime).
+- `data/inventory.seed.csv` — committed demo stock settings. When `data/inventory.csv` does not exist yet (fresh deploy), the service copies these values instead of starting every SKU at zero stock.
 
 ---
 

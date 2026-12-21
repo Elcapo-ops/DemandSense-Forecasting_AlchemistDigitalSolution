@@ -88,6 +88,24 @@ def test_recursive_forecast_shapes_bounds_and_horizon_consistency(trained_env):
     assert len(set(round(value, 1) for value in averages.values())) > 5
 
 
+def test_missing_inventory_file_is_seeded_from_demo_stock(trained_env, tmp_path):
+    settings = Settings(data_dir=tmp_path / "data", artifacts_dir=trained_env.artifacts_dir)
+    settings.ensure_directories()
+    settings.inventory_seed_path.write_text(
+        "sku,current_stock,lead_time_days,safety_stock_days,updated_at\n"
+        "BEV-001,321,5,2,2026-01-01\n",
+        encoding="utf-8",
+    )
+    service = ForecastService(settings)
+    inventory = {item["sku"]: item for item in service.list_inventory()["inventory"]}
+    assert inventory["BEV-001"]["current_stock"] == 321
+    assert inventory["BEV-001"]["lead_time_days"] == 5
+    assert inventory["BEV-001"]["safety_stock_days"] == 2
+    # SKUs that are not in the seed still start with the safe default (zero stock).
+    assert inventory["BEV-002"]["current_stock"] == 0
+    assert settings.inventory_path.is_file()
+
+
 def test_service_forecast_alert_and_history_contracts(service):
     products = service.list_products()
     assert products["count"] == 15
