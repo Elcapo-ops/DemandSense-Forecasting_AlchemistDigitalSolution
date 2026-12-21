@@ -214,9 +214,10 @@ h1, h2, h3, h4 { font-family: 'Manrope', 'Segoe UI', sans-serif !important; colo
 
 /* Alerts table */
 .table-card { background: #FFFFFF; border: 1px solid #D5E2E8; border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px rgba(11,31,42,.035); margin-top: .55rem; }
+.table-card.has-gap { margin-bottom: 1.35rem; }
 table.ds-table { width: 100%; border-collapse: collapse; font-size: .87rem; }
-.ds-table thead th { text-align: left; font-size: .67rem; letter-spacing: .085em; text-transform: uppercase; color: #607A8E; font-weight: 700; padding: .82rem .95rem; background: #F4F8FA; border-bottom: 1px solid #E4EDF0; white-space: nowrap; }
-.ds-table tbody td { padding: .82rem .95rem; border-bottom: 1px solid #EEF4F6; vertical-align: middle; color: #17384A; }
+.ds-table thead th { text-align: left; font-size: .67rem; letter-spacing: .085em; text-transform: uppercase; color: #607A8E; font-weight: 700; padding: .82rem .95rem; background: #F4F8FA; border: none; border-bottom: 1px solid #E4EDF0; white-space: nowrap; }
+.ds-table tbody td { padding: .82rem .95rem; border: none; border-bottom: 1px solid #EEF4F6; vertical-align: middle; color: #17384A; }
 .ds-table tbody tr:last-child td { border-bottom: none; }
 .ds-table tbody tr:hover { background: #F4F8FA; }
 .ds-table tbody tr.best-row { background: #ECFDF3; }
@@ -1758,7 +1759,7 @@ def horizon_table_html(metrics: dict[str, Any]) -> str:
             f'</tr>'
         )
     return (
-        '<div class="table-card"><table class="ds-table"><thead><tr>'
+        '<div class="table-card has-gap"><table class="ds-table"><thead><tr>'
         '<th>Model</th><th class="num">14-day RMSE</th><th class="num">14-day MAE</th>'
         '<th class="num">30-day RMSE</th><th class="num">30-day MAE</th>'
         '</tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>"
