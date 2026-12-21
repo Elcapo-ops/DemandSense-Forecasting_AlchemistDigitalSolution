@@ -15,6 +15,15 @@ Built with **Python, XGBoost, LightGBM, FastAPI, and Streamlit**.
 
 ---
 
+## Live demo
+
+- **Dashboard (Streamlit Community Cloud):** <https://demandsense-forecastingalchemistdigitalsolution-rqkjn5wbfxsahi.streamlit.app/>
+- **API (Render):** <https://demandsense-forecasting.onrender.com/>
+
+The free API sleeps after 15 minutes with no traffic. If the dashboard cannot reach the API, open the API link first and wait about 30 seconds for it to wake up. Then refresh the dashboard.
+
+---
+
 ## Quick start
 
 Tested on Python 3.14.5, pandas 3.1.1, xgboost 3.4.1, lightgbm 4.7.0, FastAPI 0.168.3, and Streamlit 1.68.0.
