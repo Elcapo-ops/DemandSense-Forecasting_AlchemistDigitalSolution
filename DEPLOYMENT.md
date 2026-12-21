@@ -1,0 +1,126 @@
+# DemandSense Deployment Guide
+
+Run the system for free on two services:
+
+- **FastAPI API** — Render (free tier, sleeps after 15 minutes idle)
+- **Streamlit UI** — Streamlit Community Cloud (free tier)
+
+## What you need
+
+- A GitHub account
+- A Render account (free)
+- A Streamlit Community Cloud account (free)
+- The DemandSense code pushed to a GitHub repository
+
+---
+
+## Step 1: Push code to GitHub
+
+```bash
+git init
+git add .
+git commit -m "Prepare DemandSense for two-service hosting"
+git branch -M main
+git remote add origin https://github.com/YOUR_USERNAME/YOURE_REPO.git
+git push -u origin main
+```
+
+Replace `YOUR_USERNAME` and `YOURE_REPO` with your values.
+
+---
+
+## Step 2: Host the API on Render
+
+1. Go to https://render.com and sign in.
+2. Click **New +** → **Web Service**.
+3. Connect your GitHub account and select the DemandSense repo.
+4. Configure the service:
+   - **Runtime**: Python
+   - **Region**: closest to you
+   - **Branch**: `main`
+   - **Build command**: `pip install -r requirements.txt`
+   - **Start command**: `uvicorn api.main:app --host 0.0.0.0 --port $PORT`
+5. Click **Create Web Service**.
+
+Render assigns a port with `$PORT` and the API listens on it.
+
+When the build finishes, Render shows a live URL like:
+
+```
+https://demandsense-api.onrender.com
+```
+
+Save this URL. You need it for Step 3.
+
+> **Free tier note:** Render sleeps the service after 15 minutes of no traffic. The first visitor waits ~30 seconds while it wakes up.
+
+---
+
+## Step 3: Update CORS for your Streamlit Cloud URL
+
+Open `api/main.py`. Find the `allow_origins` list and add your Streamlit Cloud URL:
+
+```python
+    allow_origins = [
+        "http://localhost:8501",
+        "http://127.0.0.1:8501",
+        "http://localhost:3000",
+        # Add your Streamlit Community Cloud URL here:
+        "https://your-app-name.streamlit.app",
+    ]
+```
+
+Commit and push this change.
+
+> Render rebuilds automatically when you push to `main`.
+
+---
+
+## Step 4: Host the UI on Streamlit Community Cloud
+
+1. Go to https://streamlit.io/cloud and sign in with GitHub.
+2. Click **New app**.
+3. Select:
+   - **Repository**: your DemandSense repo
+   - **Branch**: `main`
+   - **Main file path**: `dashboard/app.py`
+4. Click **Advanced settings**.
+5. Add an environment variable:
+   - **Key**: `DEMANDSENSE_API_URL`
+   - **Value**: your Render API URL from Step 2, e.g. `https://demandsense-api.onrender.com`
+6. Click **Deploy**.
+
+Your dashboard is live at:
+
+```
+https://your-app-name.streamlit.app
+```
+
+---
+
+## Step 5: Test the live demo
+
+1. Open your Streamlit Cloud URL.
+2. Wait a few seconds for Render's API to wake up if it was sleeping.
+3. Go to **Stockout Alerts** — forecasts and alerts should load.
+4. Go to **Forecast Explorer** — pick a SKU and view the forecast.
+5. Go to **Upload & Retrain** — upload a sales CSV to retrain.
+
+If an alert or forecast fails to load, wait 30 seconds and try again — Render may be waking up.
+
+---
+
+## What to expect on the free tier
+
+| Part | Platform | Cost | Sleep behaviour |
+|------|----------|------|-----------------|
+| API | Render | Free | Sleeps after 15 min idle; wakes on first request (slow ~30 s) |
+| UI | Streamlit Community Cloud | Free | Stays awake while the browser tab is open |
+
+If you need the API to stay awake all the time, upgrade to a paid Render plan.
+
+---
+
+## Files changed for deployment
+
+- `api/main.py` — CORS `allow_origins` list ready for your Streamlit Cloud URL
