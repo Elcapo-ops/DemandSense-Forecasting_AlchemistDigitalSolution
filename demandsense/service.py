@@ -49,6 +49,10 @@ class InvalidInputError(ServiceError):
     """A request value is outside the accepted range."""
 
 
+class TrainingInProgressError(ServiceError):
+    """A training job is already running."""
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -69,6 +73,15 @@ class ForecastService:
         self._loaded = False
         self._revision = 0
         self._alerts_cache: dict[tuple[int, int], dict[str, Any]] = {}
+        self._job_lock = threading.Lock()
+        self._job: dict[str, Any] = {
+            "state": "idle",
+            "message": "No training job has run in this server session.",
+            "started_at": None,
+            "finished_at": None,
+            "error": None,
+            "result": None,
+        }
 
     # ------------------------------------------------------------------ loading
     def _load_artifacts_unlocked(self) -> None:
@@ -446,6 +459,76 @@ class ForecastService:
             "metrics": metrics["models"],
         }
 
+    def training_status(self) -> dict[str, Any]:
+        """Return the state of the current or last training job."""
+        with self._job_lock:
+            return dict(self._job)
+
+    def _start_training(
+        self,
+        clean: Any,
+        report: dict[str, Any],
+        content: bytes | None,
+        message: str,
+        success_message: str,
+    ) -> dict[str, Any]:
+        with self._job_lock:
+            if self._job["state"] == "running":
+                raise TrainingInProgressError(
+                    "A training job is already running. Wait for it to finish before you start another one."
+                )
+            self._job = {
+                "state": "running",
+                "message": message,
+                "started_at": _utc_now(),
+                "finished_at": None,
+                "error": None,
+                "result": None,
+            }
+        thread = threading.Thread(
+            target=self._run_training_job,
+            args=(clean, report, content, success_message),
+            name="demandsense-training",
+            daemon=True,
+        )
+        thread.start()
+        return self.training_status()
+
+    def _run_training_job(
+        self,
+        clean: Any,
+        report: dict[str, Any],
+        content: bytes | None,
+        success_message: str,
+    ) -> None:
+        try:
+            _, metrics = train_pipeline(clean, report, self.settings, seed=RANDOM_SEED)
+            if content is not None:
+                self.settings.ensure_directories()
+                temp_raw = self.settings.raw_sales_path.with_suffix(".csv.tmp")
+                temp_raw.write_bytes(content)
+                os.replace(temp_raw, self.settings.raw_sales_path)
+            with self._lock:
+                self._reload_unlocked()
+            result = self._response_from_metrics(success_message, report, metrics)
+        except Exception as exc:  # keep the previous model serving if a job fails
+            with self._job_lock:
+                self._job.update(
+                    state="failed",
+                    finished_at=_utc_now(),
+                    error=str(exc),
+                    message="Training failed. The previous model is still active.",
+                )
+            return
+        with self._job_lock:
+            self._job.update(
+                state="succeeded",
+                finished_at=_utc_now(),
+                error=None,
+                message=success_message,
+                result=result,
+            )
+
     def upload_sales(self, content: bytes, filename: str | None = None) -> dict[str, Any]:
         name = (filename or "upload.csv").strip()
         if not name.lower().endswith(".csv"):
@@ -462,29 +545,26 @@ class ForecastService:
             )
         raw = read_sales_csv(content)
         clean, report = clean_sales(raw)
-
-        with self._lock:
-            _, metrics = train_pipeline(clean, report, self.settings, seed=RANDOM_SEED)
-            self.settings.ensure_directories()
-            temp_raw = self.settings.raw_sales_path.with_suffix(".csv.tmp")
-            temp_raw.write_bytes(content)
-            os.replace(temp_raw, self.settings.raw_sales_path)
-            self._reload_unlocked()
-            return self._response_from_metrics(
-                "Sales data uploaded and the model was retrained.", report, metrics
-            )
+        return self._start_training(
+            clean,
+            report,
+            content,
+            message="Sales data accepted. Training is running in the background.",
+            success_message="Sales data uploaded and the model was retrained.",
+        )
 
     def retrain(self) -> dict[str, Any]:
-        with self._lock:
-            if not self.settings.raw_sales_path.is_file():
-                raise DataValidationError(
-                    f"No raw sales file was found at {self.settings.raw_sales_path}. "
-                    "Run `python scripts/generate_data.py` or upload a CSV first."
-                )
-            raw = read_sales_csv(self.settings.raw_sales_path)
-            clean, report = clean_sales(raw)
-            _, metrics = train_pipeline(clean, report, self.settings, seed=RANDOM_SEED)
-            self._reload_unlocked()
-            return self._response_from_metrics(
-                "Model retrained from the saved raw sales file.", report, metrics
+        if not self.settings.raw_sales_path.is_file():
+            raise DataValidationError(
+                f"No raw sales file was found at {self.settings.raw_sales_path}. "
+                "Run `python scripts/generate_data.py` or upload a CSV first."
             )
+        raw = read_sales_csv(self.settings.raw_sales_path)
+        clean, report = clean_sales(raw)
+        return self._start_training(
+            clean,
+            report,
+            None,
+            message="Retraining started from the saved raw sales file.",
+            success_message="Model retrained from the saved raw sales file.",
+        )

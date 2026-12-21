@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -10,6 +12,16 @@ from api.main import create_app
 from demandsense.config import Settings
 from demandsense.data_generator import generate_sales
 from demandsense.service import ForecastService
+
+
+def wait_for_training(client, timeout: float = 120.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        job = client.get("/api/v1/models/training").json()
+        if job["state"] in {"succeeded", "failed"}:
+            return job
+        time.sleep(0.2)
+    raise AssertionError("Background training did not finish in time.")
 
 
 def test_health_docs_and_openapi(client):
@@ -26,6 +38,7 @@ def test_health_docs_and_openapi(client):
     assert "/api/v1/products/{sku}/forecast" in schema["paths"]
     assert "/api/v1/alerts/stockout" in schema["paths"]
     assert "/api/v1/sales/upload" in schema["paths"]
+    assert "/api/v1/models/training" in schema["paths"]
 
 
 def test_products_history_and_forecast(client):
@@ -197,8 +210,11 @@ def test_upload_valid_csv_trains_and_serves_new_skus(tmp_path):
             "/api/v1/sales/upload",
             files={"file": ("my_sales.csv", content, "text/csv")},
         )
-        assert upload.status_code == 200, upload.text
-        body = upload.json()
+        assert upload.status_code == 202, upload.text
+        assert upload.json()["state"] == "running"
+        job = wait_for_training(client)
+        assert job["state"] == "succeeded", job
+        body = job["result"]
         assert body["sku_count"] == 3
         assert body["rows_cleaned"] == 3 * 166
         assert body["best_model"] in {"moving_average", "xgboost", "lightgbm"}
@@ -221,5 +237,52 @@ def test_upload_valid_csv_trains_and_serves_new_skus(tmp_path):
         assert update.json()["status_code"] == "healthy"
 
         retrain = client.post("/api/v1/models/retrain")
-        assert retrain.status_code == 200
-        assert retrain.json()["sku_count"] == 3
+        assert retrain.status_code == 202
+        assert retrain.json()["state"] == "running"
+        retrain_job = wait_for_training(client)
+        assert retrain_job["state"] == "succeeded", retrain_job
+        assert retrain_job["result"]["sku_count"] == 3
+
+
+def test_api_stays_responsive_while_training_runs(tmp_path, monkeypatch):
+    import demandsense.service as service_module
+
+    started = threading.Event()
+    release = threading.Event()
+    real_train_pipeline = service_module.train_pipeline
+
+    def slow_train_pipeline(*args, **kwargs):
+        started.set()
+        assert release.wait(30), "test did not release the training job"
+        return real_train_pipeline(*args, **kwargs)
+
+    monkeypatch.setattr(service_module, "train_pipeline", slow_train_pipeline)
+
+    settings = Settings(data_dir=tmp_path / "data", artifacts_dir=tmp_path / "artifacts")
+    app = create_app(service=ForecastService(settings))
+    sales, _ = generate_sales(start=date(2026, 1, 1), end=date(2026, 6, 15), seed=11)
+    subset = sales.loc[sales["sku"].isin(["BEV-001", "SNK-001", "HHD-003"])].copy()
+    content = subset.to_csv(index=False).encode("utf-8")
+
+    with TestClient(app) as client:
+        upload = client.post(
+            "/api/v1/sales/upload",
+            files={"file": ("my_sales.csv", content, "text/csv")},
+        )
+        assert upload.status_code == 202, upload.text
+        assert started.wait(10), "training thread did not start"
+        try:
+            health = client.get("/health")
+            assert health.status_code == 200
+            assert client.get("/api/v1/models/training").json()["state"] == "running"
+            second = client.post(
+                "/api/v1/sales/upload",
+                files={"file": ("my_sales.csv", content, "text/csv")},
+            )
+            assert second.status_code == 409
+            assert second.json()["error"] == "training_in_progress"
+        finally:
+            release.set()
+        job = wait_for_training(client)
+        assert job["state"] == "succeeded", job
+        assert client.get("/health").json()["model_ready"] is True

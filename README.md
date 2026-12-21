@@ -171,8 +171,8 @@ The last **60 days** are held out: **2026-10-15 to 2026-12-13**. Two rolling ori
 At each origin, each model sees **only data up to that cutoff**, then produces a recursive 30-day forecast. That gives 15 SKUs × 30 days × 2 origins = **900 forecast points**.
 
 - **Baseline — 7-day moving average:** every future day is the mean of the previous 7 days.
-- **ML — XGBoost:** one global gradient-boosted tree model across all SKUs (`n_estimators=400`, `learning_rate=0.05`, `max_depth=6`, `subsample=0.9`, `colsample_bytree=0.9`, `hist` tree method, seed 42). Each day's prediction is appended to the SKU history before building the next day's features.
-- **ML — LightGBM:** one global gradient-boosted tree model across all SKUs (`n_estimators=400`, `learning_rate=0.05`, `max_depth=6`, `min_child_samples=3`, `subsample=0.9`, `colsample_bytree=0.9`, seed 42). It uses the same features and recursive forecast loop.
+- **ML — XGBoost:** one global gradient-boosted tree model across all SKUs (`n_estimators=300` for the point model and `200` for each quantile model, `learning_rate=0.05`, `max_depth=6`, `subsample=0.9`, `colsample_bytree=0.9`, `hist` tree method, seed 42). Each day's prediction is appended to the SKU history before building the next day's features.
+- **ML — LightGBM:** one global gradient-boosted tree model across all SKUs (`n_estimators=300` for the point model and `200` for each quantile model, `learning_rate=0.05`, `max_depth=6`, `min_child_samples=3`, `subsample=0.9`, `colsample_bytree=0.9`, seed 42). It uses the same features and recursive forecast loop.
 - **Selection rule:** lowest 30-day RMSE. The winner is refit on all cleaned data before artifacts are saved.
 
 ### 4. Holdout results
@@ -182,10 +182,10 @@ Metrics below use the 30-day forecast windows across both origins. Lower is bett
 | Model | MAE (units/day) | RMSE (units/day) | MAPE | 80% range coverage |
 |---|---:|---:|---:|---:|
 | 7-day moving average (baseline) | 4.752 | 6.620 | 16.58% | — |
-| **XGBoost with lag and calendar features** | **4.225** | **5.791** | **15.65%** | **80.0%** |
-| LightGBM with lag and calendar features | 4.266 | 5.826 | 15.64% | 80.1% |
+| **XGBoost with lag and calendar features** | **4.169** | **5.710** | **15.41%** | **80.1%** |
+| LightGBM with lag and calendar features | 4.221 | 5.814 | 15.40% | 80.1% |
 
-XGBoost wins on 30-day RMSE (5.791), ahead of LightGBM (5.826) and the baseline (6.620). LightGBM has a slightly lower MAPE than XGBoost (15.64% vs 15.65%). At the 14-day horizon, XGBoost is best: RMSE 5.089, then LightGBM 5.150, then the baseline 5.927.
+XGBoost wins on 30-day RMSE (5.710), ahead of LightGBM (5.814) and the baseline (6.620). LightGBM has a slightly lower MAPE than XGBoost (15.40% vs 15.41%). At the 14-day horizon, XGBoost is best: RMSE 5.024, then LightGBM 5.092, then the baseline 5.927.
 
 **Metric definitions**
 
@@ -195,8 +195,8 @@ XGBoost wins on 30-day RMSE (5.791), ahead of LightGBM (5.826) and the baseline 
 
 **Prediction ranges**
 
-- XGBoost trains lower/upper quantile models at the 10th and 90th percentiles. Raw holdout coverage was 72.9%, so widths are calibrated on the holdout residuals (low scale 1.0912, high scale 1.2505), giving **80.0% empirical coverage** with an average width of 11.58 units.
-- LightGBM trains the same 10th/90th quantile models. Raw holdout coverage was 68.6%; calibration uses low scale 1.2158 and high scale 1.3265, giving **80.1% empirical coverage** with an average width of 12.03 units.
+- XGBoost trains lower/upper quantile models at the 10th and 90th percentiles. Raw holdout coverage was 80.1%, so widths are calibrated on the holdout residuals (low scale 0.9892, high scale 1.0401), giving **80.1% empirical coverage** with an average width of 11.35 units.
+- LightGBM trains the same 10th/90th quantile models. Raw holdout coverage was 71.0%; calibration uses low scale 1.2116 and high scale 1.2632, giving **80.1% empirical coverage** with an average width of 11.83 units.
 - The baseline, if selected, uses `forecast ± 1.2816 × RMSE`.
 
 ### 5. Future forecasts
@@ -269,8 +269,9 @@ Base URL: `http://127.0.0.1:8000`. Interactive docs: `/docs`.
 | `GET` | `/api/v1/alerts/stockout?horizon=14` | Prioritized stockout risk report for every SKU |
 | `GET` | `/api/v1/inventory` | Saved stock, lead time, and safety-stock settings |
 | `PUT` | `/api/v1/inventory/{sku}` | Update stock settings and get the recalculated decision |
-| `POST` | `/api/v1/sales/upload` | Upload a sales CSV, validate/clean it, retrain, and refresh alerts |
-| `POST` | `/api/v1/models/retrain` | Retrain from the saved `data/raw/sales.csv` |
+| `POST` | `/api/v1/sales/upload` | Validate and clean a sales CSV, then start background retraining (returns `202`; poll the training endpoint) |
+| `POST` | `/api/v1/models/retrain` | Start background retraining from the saved `data/raw/sales.csv` (returns `202`) |
+| `GET` | `/api/v1/models/training` | State of the current or last training job (`idle`, `running`, `succeeded`, `failed`), with the upload summary when done |
 | `GET` | `/api/v1/models/comparison` | Model metrics, split details, feature list, and data profile |
 
 ### Examples
@@ -288,7 +289,12 @@ curl -X PUT "http://127.0.0.1:8000/api/v1/inventory/BEV-001" \
 
 curl -X POST "http://127.0.0.1:8000/api/v1/sales/upload" \
   -F "file=@data/raw/sales.csv"
+
+# Check the background training job (repeat until state is succeeded or failed)
+curl "http://127.0.0.1:8000/api/v1/models/training"
 ```
+
+Training runs in a background thread. The old model keeps serving forecasts and alerts while a job runs, and the new model replaces it only when training succeeds.
 
 ### Error handling
 
@@ -304,6 +310,7 @@ Errors return JSON with a readable `detail` and a machine code:
 | HTTP status | When |
 |---|---|
 | `404` | Unknown SKU; detail lists available SKUs |
+| `409` | A training job is already running; wait for it to finish |
 | `422` | Invalid query/body values, wrong file type, empty/invalid CSV, not enough history, or a missing column |
 | `503` | Model is not trained or artifacts cannot be loaded |
 | `500` | Unexpected service failure or unreadable local inventory file |
@@ -389,6 +396,7 @@ python scripts/train.py --csv path/to/your_sales.csv
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/api/v1/models/retrain"
+curl "http://127.0.0.1:8000/api/v1/models/training"
 ```
 
 **Tests:**
@@ -410,6 +418,7 @@ Copy `.env.example` to `.env` only if you need non-default paths or URLs. The ap
 | `DEMANDSENSE_API_URL` | `http://127.0.0.1:8000` | Dashboard |
 | `DEMANDSENSE_DATA_DIR` | `./data` | Scripts, API |
 | `DEMANDSENSE_ARTIFACTS_DIR` | `./artifacts` | Scripts, API |
+| `DEMANDSENSE_N_JOBS` | `1` on Render, up to `4` elsewhere | Scripts, API (trees training threads) |
 
 `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), raw data CSV files, `artifacts/`, joblib models, logs, virtual environments, and caches. The project uses no private API keys.
 

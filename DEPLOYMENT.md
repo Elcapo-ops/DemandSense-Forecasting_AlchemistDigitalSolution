@@ -104,7 +104,7 @@ https://your-app-name.streamlit.app
 2. Wait a few seconds for Render's API to wake up if it was sleeping.
 3. Go to **Stockout Alerts** — forecasts and alerts should load.
 4. Go to **Forecast Explorer** — pick a SKU and view the forecast.
-5. Go to **Upload & Retrain** — upload a sales CSV to retrain.
+5. Go to **Upload & Retrain** — upload a sales CSV to retrain. Training runs in the background, so the API keeps serving alerts and forecasts while it runs. On the free Render CPU, training can take several minutes; the dashboard shows progress and waiting time. The old model stays active until the new one is ready.
 
 If an alert or forecast fails to load, wait 30 seconds and try again — Render may be waking up.
 

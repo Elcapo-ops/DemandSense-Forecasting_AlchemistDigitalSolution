@@ -11,6 +11,7 @@ import html
 import io
 import os
 import textwrap
+import time
 from datetime import datetime
 from typing import Any
 
@@ -779,8 +780,53 @@ def api_upload(content: bytes, filename: str) -> Any:
     return _request(
         "POST",
         "/api/v1/sales/upload",
-        timeout=1200,
+        timeout=180,
         files={"file": (filename, content, "text/csv")},
+    )
+
+
+def api_training_status() -> Any:
+    return _request("GET", "/api/v1/models/training", timeout=30)
+
+
+def wait_for_training(timeout_seconds: int = 20 * 60, poll_seconds: float = 3.0) -> None:
+    """Poll the API until the background training job ends, then rerun the app."""
+    started = time.monotonic()
+    deadline = started + timeout_seconds
+    box = st.status(
+        "Training models in the background. The current model stays online while it runs.",
+        expanded=True,
+    )
+    line = box.empty()
+    while time.monotonic() < deadline:
+        time.sleep(poll_seconds)
+        try:
+            job = api_training_status()
+        except ApiError as exc:
+            box.update(label="Lost contact with the API while training.", state="error", expanded=True)
+            st.error(str(exc))
+            return
+        state = job.get("state")
+        if state == "succeeded":
+            box.update(label="Training finished. The new model is active.", state="complete", expanded=False)
+            st.session_state["flash"] = "Sales CSV accepted. The model was retrained and alerts were refreshed."
+            st.session_state["upload_result"] = job.get("result")
+            st.cache_data.clear()
+            st.rerun()
+        if state == "failed":
+            box.update(label="Training failed. The previous model is still active.", state="error", expanded=True)
+            st.error(job.get("error") or "Training failed. The previous model is still active.")
+            return
+        if state == "idle":
+            box.update(label="Training stopped before it finished.", state="error", expanded=True)
+            st.error("The server restarted before training finished. Upload the CSV again to retry.")
+            return
+        elapsed = int(time.monotonic() - started)
+        line.write(f"Training... {elapsed} s elapsed. This can take several minutes on the free hosted API.")
+    box.update(label="Training is still running.", state="error", expanded=True)
+    st.warning(
+        "Training is still running on the API. Wait a few minutes, then click Refresh data. "
+        "Do not upload the file again."
     )
 
 
@@ -1605,16 +1651,13 @@ def upload_page() -> None:
                     except Exception:
                         st.info("A preview is not available. The server will return a clear validation message when you validate the file.")
                     if st.button("Validate and retrain", type="primary", width="stretch", key="upload_train_btn"):
-                        with st.spinner("Validating data and retraining models. This takes 5–15 seconds locally, and can take several minutes on the free hosted API."):
-                            try:
-                                result = api_upload(content, uploaded.name)
-                            except ApiError as exc:
-                                st.error(str(exc))
-                            else:
-                                st.session_state["flash"] = "Sales CSV accepted. The model was retrained and alerts were refreshed."
-                                st.session_state["upload_result"] = result
-                                st.cache_data.clear()
-                                st.rerun()
+                        try:
+                            with st.spinner("Validating data and starting training..."):
+                                api_upload(content, uploaded.name)
+                        except ApiError as exc:
+                            st.error(str(exc))
+                        else:
+                            wait_for_training()
             download_col, note_col = st.columns([1, 1.15], vertical_alignment="center")
             with download_col:
                 template = pd.DataFrame(

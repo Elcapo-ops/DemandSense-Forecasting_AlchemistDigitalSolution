@@ -57,6 +57,25 @@ MODEL_DESCRIPTIONS = {
 }
 INTERVAL_Z = 1.2816  # 80% interval for a normal distribution; used by the baseline.
 
+# Tree counts for the point and quantile models. Lower counts train faster on slow hosts.
+XGB_POINT_TREES = 300
+XGB_QUANTILE_TREES = 200
+LGBM_POINT_TREES = 300
+LGBM_QUANTILE_TREES = 200
+
+
+def _default_n_jobs() -> int:
+    """Use one thread on Render's small free CPU; allow a few threads elsewhere."""
+    override = os.environ.get("DEMANDSENSE_N_JOBS", "").strip()
+    if override:
+        try:
+            return max(1, int(override))
+        except ValueError:
+            pass
+    if os.environ.get("RENDER"):
+        return 1
+    return max(1, min(4, os.cpu_count() or 1))
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -98,9 +117,10 @@ def _fit_xgboost(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict[
     x_train = train_features[FEATURE_COLUMNS]
     y_train = train_features["units_sold"].astype(float)
 
+    n_jobs = _default_n_jobs()
     point_model = XGBRegressor(
         objective="reg:squarederror",
-        n_estimators=400,
+        n_estimators=XGB_POINT_TREES,
         learning_rate=0.05,
         max_depth=6,
         min_child_weight=3,
@@ -108,14 +128,14 @@ def _fit_xgboost(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict[
         colsample_bytree=0.9,
         reg_lambda=1.0,
         random_state=seed,
-        n_jobs=4,
+        n_jobs=n_jobs,
         tree_method="hist",
     )
     point_model.fit(x_train, y_train)
 
     quantile_settings = dict(
         objective="reg:quantileerror",
-        n_estimators=300,
+        n_estimators=XGB_QUANTILE_TREES,
         learning_rate=0.05,
         max_depth=5,
         min_child_weight=4,
@@ -123,7 +143,7 @@ def _fit_xgboost(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict[
         colsample_bytree=0.9,
         reg_lambda=1.0,
         random_state=seed,
-        n_jobs=4,
+        n_jobs=n_jobs,
         tree_method="hist",
     )
     lower_model = XGBRegressor(quantile_alpha=0.10, **quantile_settings)
@@ -143,9 +163,10 @@ def _fit_lightgbm(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict
     x_train = train_features[FEATURE_COLUMNS]
     y_train = train_features["units_sold"].astype(float)
 
+    n_jobs = _default_n_jobs()
     point_model = LGBMRegressor(
         objective="regression",
-        n_estimators=400,
+        n_estimators=LGBM_POINT_TREES,
         learning_rate=0.05,
         max_depth=6,
         min_child_samples=3,
@@ -154,14 +175,14 @@ def _fit_lightgbm(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict
         colsample_bytree=0.9,
         reg_lambda=1.0,
         random_state=seed,
-        n_jobs=4,
+        n_jobs=n_jobs,
         verbosity=-1,
     )
     point_model.fit(x_train, y_train)
 
     quantile_settings = dict(
         objective="quantile",
-        n_estimators=300,
+        n_estimators=LGBM_QUANTILE_TREES,
         learning_rate=0.05,
         max_depth=5,
         min_child_samples=4,
@@ -170,7 +191,7 @@ def _fit_lightgbm(train_features: pd.DataFrame, seed: int = RANDOM_SEED) -> dict
         colsample_bytree=0.9,
         reg_lambda=1.0,
         random_state=seed,
-        n_jobs=4,
+        n_jobs=n_jobs,
         verbosity=-1,
     )
     lower_model = LGBMRegressor(alpha=0.10, **quantile_settings)
@@ -221,8 +242,10 @@ def _fit_bundle_core(
     residual_std: float,
     interval_scale_low: float = 1.0,
     interval_scale_high: float = 1.0,
+    features: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    features = build_training_features(clean, sku_to_code)
+    if features is None:
+        features = build_training_features(clean, sku_to_code)
     model_key = best_model if best_model in (ML_KEY, LGBM_KEY) else ML_KEY
     fitted = _fit_model(model_key, features, seed=seed)
     metadata = (
@@ -360,9 +383,14 @@ def _build_eval_records(
                 "Not enough history for the chronological holdout. "
                 f"At least {MIN_HISTORY_DAYS} days per SKU are required."
             )
-        core_xgb = _fit_bundle_core(train, sku_to_code, sku_order, ML_KEY, seed, residual_std=0.0)
+        train_features = build_training_features(train, sku_to_code)
+        core_xgb = _fit_bundle_core(
+            train, sku_to_code, sku_order, ML_KEY, seed, residual_std=0.0, features=train_features
+        )
         xgb_forecasts = recursive_forecast(core_xgb, sku_order, horizon=EVAL_HORIZON)
-        core_lgb = _fit_bundle_core(train, sku_to_code, sku_order, LGBM_KEY, seed, residual_std=0.0)
+        core_lgb = _fit_bundle_core(
+            train, sku_to_code, sku_order, LGBM_KEY, seed, residual_std=0.0, features=train_features
+        )
         lgb_forecasts = recursive_forecast(core_lgb, sku_order, horizon=EVAL_HORIZON)
         baseline_bundle = dict(core_xgb)
         baseline_bundle["best_model"] = BASELINE_KEY

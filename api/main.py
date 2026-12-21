@@ -27,6 +27,7 @@ from demandsense.service import (
     ModelNotReadyError,
     SKUNotFoundError,
     ServiceError,
+    TrainingInProgressError,
 )
 
 Horizon = Literal["14", "30"]
@@ -273,6 +274,19 @@ class DataOperationResponse(BaseModel):
     metrics: dict[str, ModelMetrics]
 
 
+class TrainingStatusResponse(BaseModel):
+    state: Literal["idle", "running", "succeeded", "failed"] = Field(
+        description="State of the background training job."
+    )
+    message: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+    result: DataOperationResponse | None = Field(
+        default=None, description="Upload/retrain summary when the job succeeded."
+    )
+
+
 # --------------------------------------------------------------------------- app factory
 def create_app(service: ForecastService | None = None) -> FastAPI:
     """Create the FastAPI app. Tests can pass a ForecastService with temporary folders."""
@@ -322,6 +336,7 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
 
     error_responses: dict[int | str, dict[str, Any]] = {
         404: {"model": ErrorResponse, "description": "SKU not found."},
+        409: {"model": ErrorResponse, "description": "A training job is already running."},
         422: {"model": ErrorResponse, "description": "Invalid input or invalid CSV data."},
         503: {"model": ErrorResponse, "description": "Model is not trained or cannot be loaded."},
     }
@@ -362,6 +377,8 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
             status_code, code = 404, "sku_not_found"
         elif isinstance(exc, InvalidInputError):
             status_code, code = 422, "invalid_input"
+        elif isinstance(exc, TrainingInProgressError):
+            status_code, code = 409, "training_in_progress"
         else:
             status_code, code = 500, "service_error"
         return JSONResponse(status_code=status_code, content={"detail": str(exc), "error": code})
@@ -378,6 +395,7 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
                 "forecast": "/api/v1/products/{sku}/forecast?horizon=14",
                 "alerts": "/api/v1/alerts/stockout?horizon=14",
                 "upload": "/api/v1/sales/upload",
+                "training": "/api/v1/models/training",
                 "comparison": "/api/v1/models/comparison",
             },
         }
@@ -478,10 +496,11 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
 
     @app.post(
         "/api/v1/sales/upload",
-        response_model=DataOperationResponse,
+        status_code=202,
+        response_model=TrainingStatusResponse,
         tags=["Data"],
-        summary="Upload a sales CSV, validate it and retrain the model",
-        responses={422: error_responses[422], 503: error_responses[503]},
+        summary="Upload a sales CSV, validate it and start background retraining",
+        responses={409: error_responses[409], 422: error_responses[422], 503: error_responses[503]},
     )
     async def upload_sales(
         request: Request,
@@ -495,20 +514,24 @@ def create_app(service: ForecastService | None = None) -> FastAPI:
 
     @app.post(
         "/api/v1/models/retrain",
-        response_model=DataOperationResponse,
+        status_code=202,
+        response_model=TrainingStatusResponse,
         tags=["Models"],
-        summary="Retrain from the saved raw sales CSV",
-        responses={422: error_responses[422], 503: error_responses[503]},
+        summary="Start background retraining from the saved raw sales CSV",
+        responses={409: error_responses[409], 422: error_responses[422], 503: error_responses[503]},
     )
     async def retrain_model(request: Request) -> dict[str, Any]:
         service_instance = get_service(request)
-        try:
-            return await run_in_threadpool(service_instance.retrain)
-        except DataValidationError as exc:
-            return JSONResponse(
-                status_code=422,
-                content={"detail": str(exc), "error": "data_validation_error"},
-            )
+        return await run_in_threadpool(service_instance.retrain)
+
+    @app.get(
+        "/api/v1/models/training",
+        response_model=TrainingStatusResponse,
+        tags=["Models"],
+        summary="Check the state of the current or last training job",
+    )
+    def training_status(request: Request) -> dict[str, Any]:
+        return get_service(request).training_status()
 
     return app
 
